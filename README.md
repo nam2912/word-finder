@@ -25,6 +25,7 @@ A tiny always-on-top Windows app for word games like Roblox **Word Bomb**: type 
 | `Ctrl+Enter` | Mark the typed query itself as used |
 | `F5` | Reset all used words (new match) |
 | `Esc` | Return focus to the game |
+| `F1` | Show/hide the key legend panel |
 
 ## Word list
 

@@ -5,6 +5,8 @@ namespace WordFinder;
 public sealed class MainForm : Form
 {
     private const int RowCount = WordEngine.GroupSize * 2;
+    private const int MainWidth = 280;
+    private const int HelpWidth = 184;
 
     // Slots read top-to-bottom: safe 1-5, high-value 6-9 then 0.
     private static readonly char[] SlotDigits = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
@@ -26,10 +28,12 @@ public sealed class MainForm : Form
     private readonly Label _hintLabel;
     private readonly Label _statusLabel;
     private readonly Label[] _groupHeaders;
+    private readonly Panel _helpPanel;
 
     private readonly string?[] _slotWords = new string?[RowCount];
     private MatchMode _mode = MatchMode.Contains;
 
+    private bool _helpVisible = true;
     private HotkeyManager? _hotkeys;
     private IntPtr _gameWindow;
     private string _hotkeySuffix = "";
@@ -46,8 +50,11 @@ public sealed class MainForm : Form
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         BackColor = WindowBack;
-        ClientSize = new Size(280, 442);
+        ClientSize = new Size(MainWidth + HelpWidth, 442);
         Font = new Font("Segoe UI", 11f);
+
+        _helpPanel = BuildHelpPanel();
+        Controls.Add(_helpPanel);
 
         _queryBox = new TextBox
         {
@@ -165,6 +172,9 @@ public sealed class MainForm : Form
                 _engine.Reset();
                 UpdateResults();
                 return true;
+            case Keys.F1:
+                ToggleHelp();
+                return true;
             case Keys.Control | Keys.Z: // intercepted ahead of the TextBox: engine undo, not text undo
                 _engine.UndoLastMark();
                 UpdateResults();
@@ -213,6 +223,72 @@ public sealed class MainForm : Form
             // hotkey restores from minimized.
             WindowState = FormWindowState.Minimized;
         }
+    }
+
+    private Panel BuildHelpPanel()
+    {
+        var panel = new Panel
+        {
+            Location = new Point(MainWidth, 0),
+            Size = new Size(HelpWidth, ClientSize.Height),
+            BackColor = Color.FromArgb(30, 32, 38),
+        };
+
+        panel.Controls.Add(new Label
+        {
+            Location = new Point(14, 16),
+            Size = new Size(HelpWidth - 24, 18),
+            Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+            ForeColor = TextDim,
+            BackColor = Color.Transparent,
+            Text = "KEYS",
+        });
+
+        (string Key, string Action)[] rows =
+        [
+            ("Ctrl+Space", "focus finder"),
+            ("letters", "search"),
+            ("Tab", "contains / starts"),
+            ("1-9, 0", "mark word used"),
+            ("Ctrl+Z", "undo mark"),
+            ("Ctrl+Enter", "mark typed word"),
+            ("F5", "new match"),
+            ("Esc", "back to game"),
+            ("F1", "hide this panel"),
+        ];
+
+        var y = 44;
+        foreach (var (key, action) in rows)
+        {
+            panel.Controls.Add(new Label
+            {
+                Location = new Point(14, y),
+                Size = new Size(HelpWidth - 28, 16),
+                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
+                ForeColor = SafeAccent,
+                BackColor = Color.Transparent,
+                Text = key,
+            });
+            panel.Controls.Add(new Label
+            {
+                Location = new Point(14, y + 17),
+                Size = new Size(HelpWidth - 28, 16),
+                Font = new Font("Segoe UI", 9f),
+                ForeColor = TextDim,
+                BackColor = Color.Transparent,
+                Text = action,
+            });
+            y += 42;
+        }
+        return panel;
+    }
+
+    private void ToggleHelp()
+    {
+        _helpVisible = !_helpVisible;
+        _helpPanel.Visible = _helpVisible;
+        ClientSize = new Size(_helpVisible ? MainWidth + HelpWidth : MainWidth, ClientSize.Height);
+        UpdateResults(); // status line shows "F1 help" while the panel is hidden
     }
 
     private int AddGroup(string title, Color accent, int firstRow, int y, out Label header)
@@ -284,7 +360,7 @@ public sealed class MainForm : Form
                 : result.Safe.Count == 0 && result.HighValue.Count == 0
                     ? $"all {result.TotalMatches:N0} matches already used"
                     : $"{result.TotalMatches:N0} matches · {result.UsedMatches:N0} used";
-        _statusLabel.Text = status + _hotkeySuffix;
+        _statusLabel.Text = status + _hotkeySuffix + (_helpVisible ? "" : " · F1 help");
     }
 
     private void UpdateModeLabel()

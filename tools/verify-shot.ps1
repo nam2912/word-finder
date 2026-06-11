@@ -20,16 +20,15 @@ $shell = New-Object -ComObject WScript.Shell
 $shell.AppActivate($p.Id) | Out-Null
 Start-Sleep -Milliseconds 500
 
-# Only send keys if our window truly owns the foreground.
-[uint32]$fgPid = 0
-[WF.Native]::GetWindowThreadProcessId([WF.Native]::GetForegroundWindow(), [ref]$fgPid) | Out-Null
-if ($fgPid -ne $p.Id) {
-    Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
-    Write-Output "ABORT: foreground pid is $fgPid, not $($p.Id) - no keys sent"
-    exit 1
-}
-
 if ($Keys -ne "") {
+    # Only send keys if our window truly owns the foreground.
+    [uint32]$fgPid = 0
+    [WF.Native]::GetWindowThreadProcessId([WF.Native]::GetForegroundWindow(), [ref]$fgPid) | Out-Null
+    if ($fgPid -ne $p.Id) {
+        Stop-Process -Id $p.Id -ErrorAction SilentlyContinue
+        Write-Output "ABORT: foreground pid is $fgPid, not $($p.Id) - no keys sent"
+        exit 1
+    }
     [System.Windows.Forms.SendKeys]::SendWait($Keys)
 }
 Start-Sleep -Milliseconds 700
