@@ -25,15 +25,21 @@ public sealed class MainForm : Form
     private readonly Label[] _wordLabels = new Label[RowCount];
     private readonly Label _hintLabel;
     private readonly Label _statusLabel;
+    private readonly Label[] _groupHeaders;
 
     private readonly string?[] _slotWords = new string?[RowCount];
     private MatchMode _mode = MatchMode.Contains;
+
+    private HotkeyManager? _hotkeys;
+    private IntPtr _gameWindow;
+    private string _hotkeySuffix = "";
 
     public MainForm()
     {
         var list = WordList.Load();
         _engine = new WordEngine(list.Words);
-        _listCaption = $"{list.SourceName} · {list.Words.Count:N0} words";
+        // First token only ("enable1", "wordlist.txt") — the status line also carries the hotkey.
+        _listCaption = $"{list.SourceName.Split(' ')[0]} · {list.Words.Count:N0} words";
 
         Text = "Word Finder";
         TopMost = true;
@@ -67,9 +73,10 @@ public sealed class MainForm : Form
         Controls.Add(_modeLabel);
 
         var y = 54;
-        y = AddGroup("SAFE", SafeAccent, firstRow: 0, y);
+        y = AddGroup("SAFE", SafeAccent, firstRow: 0, y, out var safeHeader);
         y += 8;
-        AddGroup("HIGH VALUE", ValueAccent, firstRow: WordEngine.GroupSize, y);
+        AddGroup("HIGH VALUE", ValueAccent, firstRow: WordEngine.GroupSize, y, out var valueHeader);
+        _groupHeaders = [safeHeader, valueHeader];
 
         _hintLabel = new Label
         {
@@ -98,9 +105,115 @@ public sealed class MainForm : Form
         UpdateResults();
     }
 
-    private int AddGroup(string title, Color accent, int firstRow, int y)
+    protected override void OnHandleCreated(EventArgs e)
     {
-        var header = new Label
+        base.OnHandleCreated(e);
+        _hotkeys?.Dispose();
+        _hotkeys = new HotkeyManager(Handle);
+        var combo = _hotkeys.Register();
+        _hotkeySuffix = combo is not null ? $" · {combo}" : " · hotkey unavailable";
+        UpdateResults();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        _hotkeys?.Dispose();
+        base.OnFormClosed(e);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == HotkeyManager.WmHotkey)
+        {
+            OnFocusHotkey();
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    private void OnFocusHotkey()
+    {
+        var foreground = HotkeyManager.ForegroundWindow();
+        if (foreground != Handle)
+        {
+            _gameWindow = foreground;
+        }
+        if (WindowState == FormWindowState.Minimized)
+        {
+            WindowState = FormWindowState.Normal;
+        }
+        Activate();
+        _queryBox.Focus();
+        _queryBox.SelectAll(); // previous query stays visible but the next keystroke replaces it (R17)
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        switch (keyData)
+        {
+            case Keys.Tab:
+                _mode = _mode == MatchMode.Contains ? MatchMode.StartsWith : MatchMode.Contains;
+                UpdateModeLabel();
+                UpdateResults();
+                return true;
+            case Keys.Escape:
+                ReturnToGame();
+                return true;
+            case Keys.F5:
+                _engine.Reset();
+                UpdateResults();
+                return true;
+            case Keys.Control | Keys.Z: // intercepted ahead of the TextBox: engine undo, not text undo
+                _engine.UndoLastMark();
+                UpdateResults();
+                return true;
+            case Keys.Control | Keys.Enter:
+                if (_queryBox.Text.Trim().Length > 0)
+                {
+                    _engine.MarkUsed(_queryBox.Text);
+                    UpdateResults();
+                }
+                return true;
+        }
+
+        var slot = SlotFromKey(keyData);
+        if (slot >= 0)
+        {
+            if (_slotWords[slot] is { } word)
+            {
+                _engine.MarkUsed(word);
+                UpdateResults();
+            }
+            return true; // swallow digits even on empty slots — queries are letters-only
+        }
+
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private static int SlotFromKey(Keys keyData) => keyData switch
+    {
+        >= Keys.D1 and <= Keys.D9 => keyData - Keys.D1,
+        Keys.D0 => 9,
+        >= Keys.NumPad1 and <= Keys.NumPad9 => keyData - Keys.NumPad1,
+        Keys.NumPad0 => 9,
+        _ => -1,
+    };
+
+    private void ReturnToGame()
+    {
+        if (HotkeyManager.IsLiveWindow(_gameWindow))
+        {
+            HotkeyManager.FocusWindow(_gameWindow);
+        }
+        else
+        {
+            SendToBack(); // no game window to return to — just get out of the way
+        }
+    }
+
+    private int AddGroup(string title, Color accent, int firstRow, int y, out Label header)
+    {
+        header = new Label
         {
             Location = new Point(12, y),
             Size = new Size(256, 18),
@@ -156,13 +269,18 @@ public sealed class MainForm : Form
         }
 
         _hintLabel.Visible = emptyQuery;
-        _statusLabel.Text = emptyQuery
+        foreach (var header in _groupHeaders)
+        {
+            header.Visible = !emptyQuery;
+        }
+        var status = emptyQuery
             ? _listCaption
             : result.TotalMatches == 0
                 ? "no matches in the list"
                 : result.Safe.Count == 0 && result.HighValue.Count == 0
                     ? $"all {result.TotalMatches:N0} matches already used"
                     : $"{result.TotalMatches:N0} matches · {result.UsedMatches:N0} used";
+        _statusLabel.Text = status + _hotkeySuffix;
     }
 
     private void UpdateModeLabel()
