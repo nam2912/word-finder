@@ -1,7 +1,7 @@
 ---
 title: "feat: Word Bomb finder — always-on-top live word search"
 type: feat
-status: active
+status: completed
 date: 2026-06-10
 origin: docs/brainstorms/2026-06-10-word-bomb-finder-requirements.md
 ---
