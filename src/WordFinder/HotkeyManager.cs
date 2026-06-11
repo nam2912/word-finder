@@ -49,7 +49,16 @@ public sealed class HotkeyManager : IDisposable
 
     public static bool IsLiveWindow(IntPtr handle) => handle != IntPtr.Zero && IsWindow(handle);
 
-    public static void FocusWindow(IntPtr handle) => SetForegroundWindow(handle);
+    public static void FocusWindow(IntPtr handle)
+    {
+        if (IsIconic(handle))
+        {
+            ShowWindow(handle, SwRestore);
+        }
+        SetForegroundWindow(handle);
+    }
+
+    private const int SwRestore = 9;
 
     [DllImport("user32.dll")]
     private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -65,4 +74,10 @@ public sealed class HotkeyManager : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 }

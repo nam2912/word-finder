@@ -108,17 +108,19 @@ public sealed class MainForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        _hotkeys?.Dispose();
         _hotkeys = new HotkeyManager(Handle);
         var combo = _hotkeys.Register();
         _hotkeySuffix = combo is not null ? $" · {combo}" : " · hotkey unavailable";
         UpdateResults();
     }
 
-    protected override void OnFormClosed(FormClosedEventArgs e)
+    protected override void OnHandleDestroyed(EventArgs e)
     {
+        // Unregister while the handle is still alive — after destruction the
+        // registration would leak for the thread's lifetime.
         _hotkeys?.Dispose();
-        base.OnFormClosed(e);
+        _hotkeys = null;
+        base.OnHandleDestroyed(e);
     }
 
     protected override void WndProc(ref Message m)
@@ -134,7 +136,7 @@ public sealed class MainForm : Form
     private void OnFocusHotkey()
     {
         var foreground = HotkeyManager.ForegroundWindow();
-        if (foreground != Handle)
+        if (foreground != Handle && HotkeyManager.IsLiveWindow(foreground))
         {
             _gameWindow = foreground;
         }
@@ -207,7 +209,9 @@ public sealed class MainForm : Form
         }
         else
         {
-            SendToBack(); // no game window to return to — just get out of the way
+            // No game window to return to — get out of the way; the focus
+            // hotkey restores from minimized.
+            WindowState = FormWindowState.Minimized;
         }
     }
 

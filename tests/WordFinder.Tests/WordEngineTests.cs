@@ -146,6 +146,33 @@ public class WordEngineTests
     }
 
     [Fact]
+    public void QueryShrink_InvalidatesCacheAndMatchesFullRescan()
+    {
+        var engine = MakeEngine("era", "eras", "erase", "ergo", "camera");
+        engine.Query("era", MatchMode.Contains);
+
+        var shrunk = engine.Query("er", MatchMode.Contains);
+        var fresh = MakeEngine("era", "eras", "erase", "ergo", "camera").Query("er", MatchMode.Contains);
+
+        Assert.Equal(fresh.Safe, shrunk.Safe);
+        Assert.Equal(fresh.TotalMatches, shrunk.TotalMatches);
+    }
+
+    [Fact]
+    public void ModeSwitch_InvalidatesCacheAndMatchesFullRescan()
+    {
+        // StartsWith first: a stale cache would only hold "erase" and lose the
+        // contains-only matches on the switch back to Contains.
+        var engine = MakeEngine("erase", "camera", "operatic");
+        engine.Query("era", MatchMode.StartsWith);
+
+        var switched = engine.Query("era", MatchMode.Contains);
+
+        Assert.Equal(3, switched.TotalMatches);
+        Assert.Contains("camera", switched.Safe.Concat(switched.HighValue));
+    }
+
+    [Fact]
     public void EmptyQuery_ReturnsZeroResults()
     {
         var engine = MakeEngine("camera", "amber");
