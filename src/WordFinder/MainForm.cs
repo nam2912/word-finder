@@ -37,7 +37,7 @@ public sealed class MainForm : Form
     public MainForm()
     {
         var list = WordList.Load();
-        _engine = new WordEngine(list.Words);
+        _engine = new WordEngine(list.Words, FrequencyList.LoadBundled());
         // First token only ("enable1", "wordlist.txt") — the status line also carries the hotkey.
         _listCaption = $"{list.SourceName.Split(' ')[0]} · {list.Words.Count:N0} words";
 

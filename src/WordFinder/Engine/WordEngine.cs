@@ -26,8 +26,18 @@ public sealed class WordEngine
         1, 1, 3, 10, 1, 1, 1, 1, 4, 4, 8, 4, 10, // n-z
     };
 
+    // Longest word worth suggesting when falling back to words outside the
+    // frequency list — anything longer is untypeable under a round timer.
+    private const int MaxFallbackWordLength = 12;
+
+    // Safe keys sort by (frequency rank, length); rank fits in key * 32 because
+    // length is capped below 32. Unknown words sort after all known ones.
+    private const int UnknownKeyBase = 10_000_000;
+
     private readonly string[] _words;
-    private readonly int[] _scores; // precomputed so ranking passes do integer compares only
+    private readonly int[] _safeKeys; // lower = more common, then shorter
+    private readonly int[] _valueKeys; // lower = higher rare-letter score
+    private readonly bool[] _known; // present in the frequency list
     private readonly HashSet<string> _used = new(StringComparer.Ordinal);
     private readonly Stack<string> _markHistory = new();
 
@@ -36,13 +46,37 @@ public sealed class WordEngine
     private MatchMode _lastMode = MatchMode.Contains;
     private List<int>? _lastMatches;
 
-    public WordEngine(IEnumerable<string> words)
+    public WordEngine(IEnumerable<string> words, IEnumerable<string>? rankedCommonWords = null)
     {
         _words = words.ToArray();
-        _scores = new int[_words.Length];
+        _safeKeys = new int[_words.Length];
+        _valueKeys = new int[_words.Length];
+        _known = new bool[_words.Length];
+
+        Dictionary<string, int>? ranks = null;
+        if (rankedCommonWords is not null)
+        {
+            ranks = new Dictionary<string, int>(StringComparer.Ordinal);
+            var rank = 0;
+            foreach (var word in rankedCommonWords)
+            {
+                ranks.TryAdd(word, rank++);
+            }
+        }
+
         for (var i = 0; i < _words.Length; i++)
         {
-            _scores[i] = Score(_words[i]);
+            var word = _words[i];
+            _valueKeys[i] = -Score(word);
+            if (ranks is not null && ranks.TryGetValue(word, out var rank))
+            {
+                _known[i] = true;
+                _safeKeys[i] = rank * 32 + Math.Min(word.Length, 31);
+            }
+            else
+            {
+                _safeKeys[i] = UnknownKeyBase + word.Length;
+            }
         }
     }
 
@@ -72,8 +106,15 @@ public sealed class WordEngine
             }
         }
 
-        var safe = TopK(matches, except: null, byScore: false);
-        var highValue = TopK(matches, except: safe, byScore: true);
+        var safe = TopK(matches, except: null, _safeKeys, Filter.None);
+        // High value draws from known words; obscure short words only fill leftovers.
+        var highValue = TopK(matches, except: safe, _valueKeys, Filter.KnownOnly);
+        if (highValue.Count < GroupSize)
+        {
+            var fill = TopK(matches, except: Combine(safe, highValue), _valueKeys, Filter.UnknownShortOnly,
+                limit: GroupSize - highValue.Count);
+            highValue.AddRange(fill);
+        }
         return new QueryResult(ToWords(safe), ToWords(highValue), matches.Count, usedCount);
     }
 
@@ -145,27 +186,43 @@ public sealed class WordEngine
             ? word.Contains(query, StringComparison.Ordinal)
             : word.StartsWith(query, StringComparison.Ordinal);
 
-    /// <summary>
-    /// Best <see cref="GroupSize"/> unused words by the given key, without sorting
-    /// the full match list (1-char queries can match ~100k words). Lower key wins;
-    /// ties break alphabetically.
-    /// </summary>
-    private List<int> TopK(List<int> matches, List<int>? except, bool byScore)
+    private enum Filter
     {
-        var top = new List<int>(GroupSize + 1);
-        var keys = new List<int>(GroupSize + 1);
+        None,
+        KnownOnly,
+        UnknownShortOnly,
+    }
+
+    /// <summary>
+    /// Best unused words by the given key, without sorting the full match list
+    /// (1-char queries can match ~100k words). Lower key wins; ties break
+    /// alphabetically.
+    /// </summary>
+    private List<int> TopK(List<int> matches, List<int>? except, int[] allKeys, Filter filter, int limit = GroupSize)
+    {
+        var top = new List<int>(limit + 1);
+        var keys = new List<int>(limit + 1);
         var checkUsed = _used.Count > 0;
 
         foreach (var index in matches)
         {
-            var key = byScore ? -_scores[index] : _words[index].Length;
+            if (filter == Filter.KnownOnly && !_known[index])
+            {
+                continue;
+            }
+            if (filter == Filter.UnknownShortOnly && (_known[index] || _words[index].Length > MaxFallbackWordLength))
+            {
+                continue;
+            }
+
+            var key = allKeys[index];
 
             // Fast reject against the current worst before any expensive checks.
-            if (top.Count == GroupSize)
+            if (top.Count == limit)
             {
-                var worstKey = keys[GroupSize - 1];
+                var worstKey = keys[limit - 1];
                 if (key > worstKey ||
-                    (key == worstKey && string.CompareOrdinal(_words[index], _words[top[GroupSize - 1]]) >= 0))
+                    (key == worstKey && string.CompareOrdinal(_words[index], _words[top[limit - 1]]) >= 0))
                 {
                     continue;
                 }
@@ -189,13 +246,21 @@ public sealed class WordEngine
             }
             top.Insert(i, index);
             keys.Insert(i, key);
-            if (top.Count > GroupSize)
+            if (top.Count > limit)
             {
-                top.RemoveAt(GroupSize);
-                keys.RemoveAt(GroupSize);
+                top.RemoveAt(limit);
+                keys.RemoveAt(limit);
             }
         }
         return top;
+    }
+
+    private static List<int> Combine(List<int> a, List<int> b)
+    {
+        var combined = new List<int>(a.Count + b.Count);
+        combined.AddRange(a);
+        combined.AddRange(b);
+        return combined;
     }
 
     private string[] ToWords(List<int> indices)

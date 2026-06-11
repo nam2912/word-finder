@@ -8,7 +8,8 @@ A tiny always-on-top Windows app for word games like Roblox **Word Bomb**: type 
 
 - **Live search** over 172k+ words on every keystroke (well under a frame, no lag)
 - **Two match modes**: contains-anywhere (default) and starts-with
-- **Mixed results**: 5 shortest "safe" picks + 5 high-value rare-letter words, each on a numbered slot
+- **Meaningful suggestions**: results are ranked by real-world word frequency (Google web corpus), so you get `and`, `apple`, `quartz` — not `aa` or 25-letter chemistry terms
+- **Mixed results**: 5 common "safe" picks + 5 high-value rare-letter words you actually know, each on a numbered slot
 - **Used-word tracking**: one keypress to mark, undo, or reset between matches
 - **Global hotkey** to jump from the game to the finder and back
 
@@ -29,7 +30,7 @@ A tiny always-on-top Windows app for word games like Roblox **Word Bomb**: type 
 
 The public-domain **ENABLE1** list (~172,800 words) is built into the exe. Word Bomb's own dictionary is compiled from ENABLE1 among other sources, so suggestions are game-legal.
 
-To use a bigger list (e.g. a community Word Bomb dictionary), drop a plain-text `wordlist.txt` (one word per line) next to `WordFinder.exe` — it replaces the bundled list. The status line shows which list is loaded.
+To use a bigger list (e.g. a community Word Bomb dictionary), drop a plain-text `wordlist.txt` (one word per line) next to `WordFinder.exe` — it replaces the bundled list. The status line shows which list is loaded. Frequency ranking applies to any list.
 
 ## Important: run the game windowed
 

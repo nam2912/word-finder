@@ -219,6 +219,61 @@ public class WordEngineTests
     }
 
     [Fact]
+    public void Safe_PrefersCommonWordsOverShortObscureOnes()
+    {
+        var engine = new WordEngine(
+            ["aa", "ab", "ad", "apple", "and", "at"],
+            rankedCommonWords: ["and", "at", "apple"]);
+
+        var result = engine.Query("a", MatchMode.Contains);
+
+        // Common words first (in frequency order), obscure two-letter words last.
+        Assert.Equal(["and", "at", "apple", "aa", "ab"], result.Safe);
+    }
+
+    [Fact]
+    public void HighValue_OnlySuggestsKnownWordsWhenAvailable()
+    {
+        var engine = new WordEngine(
+            ["electroencephalographically", "quartz", "jazz", "rat", "tar", "art", "star", "rats", "arts"],
+            rankedCommonWords: ["rat", "tar", "art", "star", "rats", "arts", "jazz", "quartz"]);
+
+        var result = engine.Query("a", MatchMode.Contains);
+
+        Assert.DoesNotContain("electroencephalographically", result.HighValue);
+        Assert.Contains("quartz", result.HighValue);
+    }
+
+    [Fact]
+    public void HighValue_FallsBackToShortObscureWordsWhenNothingKnownMatches()
+    {
+        var engine = new WordEngine(
+            ["zyzzyva", "electroencephalographically"],
+            rankedCommonWords: ["the"]);
+
+        var result = engine.Query("z", MatchMode.Contains);
+
+        // Unknown fallback fills the group but never with untypeable monsters.
+        Assert.Contains("zyzzyva", result.Safe.Concat(result.HighValue));
+        Assert.DoesNotContain("electroencephalographically", result.HighValue);
+    }
+
+    [Fact]
+    public void BundledListWithFrequencies_GivesMeaningfulSuggestions()
+    {
+        var words = WordList.LoadBundled().Words;
+        var common = FrequencyList.LoadBundled();
+        var engine = new WordEngine(words, common);
+        var top2000 = new HashSet<string>(common.Take(2000), StringComparer.Ordinal);
+        var known = new HashSet<string>(common, StringComparer.Ordinal);
+
+        var result = engine.Query("a", MatchMode.Contains);
+
+        Assert.All(result.Safe, word => Assert.Contains(word, top2000));
+        Assert.All(result.HighValue, word => Assert.Contains(word, known));
+    }
+
+    [Fact]
     public void Performance_SingleCharQueryUnder5ms()
     {
         var words = WordList.LoadBundled().Words;
